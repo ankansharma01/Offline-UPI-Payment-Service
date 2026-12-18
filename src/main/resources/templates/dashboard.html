@@ -1,0 +1,1160 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Offline UPI service</title>
+    <style>
+        :root {
+            color-scheme: light;
+            --ink: #1e1d33;
+            --muted: #5d5b71;
+            --line: #e7e4ef;
+            --blue: #5533b5;
+            --blue-light: #f1ebff;
+            --green: #176650;
+            --green-light: #e2f5ee;
+            --red: #9b2e43;
+            --red-light: #fcecf0;
+            --amber: #81531b;
+            --amber-light: #fff2dc;
+        }
+
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            background: #f7f6fb;
+            color: var(--ink);
+            font: 15px/1.5 "Segoe UI", system-ui, sans-serif;
+        }
+        h1, h2, h3, p { margin: 0; }
+        h2 { font-size: 1.2rem; letter-spacing: -.025em; }
+        h3 { font-size: 1rem; }
+        button, input, select { font: inherit; }
+        button, input, select, summary { outline-offset: 3px; }
+        :focus-visible { outline: 3px solid var(--blue); }
+        button { cursor: pointer; }
+        button:disabled { cursor: default; }
+        [hidden] { display: none !important; }
+        .wrap { width: min(1160px, calc(100% - 48px)); margin-inline: auto; }
+        .topbar { background: #fff; border-bottom: 1px solid var(--line); }
+        .topbar .wrap, .brand, .section-header, .activity-meta {
+            display: flex; align-items: center; gap: 12px;
+        }
+        .topbar .wrap { justify-content: space-between; min-height: 62px; }
+        .brand { font-weight: 750; }
+        .brand-mark {
+            display: grid; place-items: center; width: 34px; height: 34px;
+            border-radius: 10px; background: var(--blue); color: #fff; font-size: 20px;
+        }
+        .connection {
+            display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: .82rem;
+            border: 1px solid var(--line); border-radius: 24px; padding: 5px 10px;
+        }
+        .connection::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #8593ad; }
+        .connection[data-state="online"]::before { background: #1e8567; }
+        .connection[data-state="offline"]::before { background: var(--red); }
+        main { padding: 28px 0 44px; }
+        .hero {
+            display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 32px;
+            padding: 18px 24px; border-radius: 20px; color: #fff;
+            background:
+                radial-gradient(ellipse at 95% 0%, #4c2b83 0%, transparent 58%),
+                linear-gradient(125deg, #211838, #311f53);
+        }
+        .hero h1 { font-size: clamp(1.5rem, 3vw, 2rem); line-height: 1.05; letter-spacing: -.045em; }
+        .hero p { margin-top: 12px; max-width: 47ch; color: #e4d9f7; }
+        .route-panel {
+            background: #2117358f; border: 1px solid #b6a3dc50; border-radius: 14px; padding: 18px 12px;
+        }
+        .route {
+            display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: start;
+            list-style: none; margin: 0; padding: 0;
+        }
+        .route li { position: relative; display: grid; justify-items: center; gap: 7px; text-align: center; }
+        .route li + li::before {
+            position: absolute; top: 22px; right: calc(50% + 26px); width: calc(100% - 52px);
+            border-top: 1px dashed #ae98d1; content: "";
+        }
+        .route-marker {
+            display: grid; place-items: center; width: 46px; height: 46px; border: 1px solid #8d73b6;
+            border-radius: 13px; color: #f3e9ff; background: #3d2b5c; font-size: 1.16rem;
+        }
+        .route li[aria-current="step"] .route-marker { background: #e7d7ff; border-color: #e7d7ff; color: #3c216b; }
+        .route li[data-reached] .route-marker { background: #dff8ee; border-color: #dff8ee; color: var(--green); }
+        .route-label { color: #f3eaff; font-size: .83rem; font-weight: 650; }
+        .route-status { color: #ddd0f5; font-size: .74rem; line-height: 1.3; overflow-wrap: anywhere; }
+        .workspace, .records {
+            display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 18px; margin-top: 18px;
+            align-items: start;
+        }
+        .records { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); }
+        .sidebar { display: grid; gap: 18px; min-width: 0; }
+        .card {
+            border: 1px solid var(--line); border-radius: 16px; padding: 22px;
+            background: #fff; box-shadow: 0 3px 12px #29185309; min-width: 0;
+        }
+        .section-header { justify-content: space-between; margin-bottom: 14px; flex-wrap: wrap; }
+        .muted { color: var(--muted); font-size: .85rem; }
+        .pay-panel { margin-top:18px; }
+        .form-grid { display:grid; gap:16px; grid-template-columns:1fr 1fr .7fr .45fr; align-items:end; }
+        .form-grid label { min-width:0; }
+        #queue-button { min-height:42px; }
+        #pin-form { display:grid; gap:10px; }
+        #pin { letter-spacing:.6em; text-align:center; font-size:1.4rem; }
+        .pin-actions { display:flex; justify-content:flex-end; gap:10px; margin-top:10px; }
+        #network { scroll-margin-top:16px; }
+        #payment-amount { font-size:1.7rem; letter-spacing:-.04em; }
+        #participants, #balance-note { margin-bottom:12px; }
+        #participants { overflow-wrap:anywhere; }
+        .account.changed { background:white; border-color:#d7cfea; }
+        .account .delta { font-size:.8rem; font-weight:650; }
+        .delta.credit { color:var(--green); }
+        .delta.debit { color:var(--red); }
+        label { display: grid; gap: 5px; font-size: .86rem; font-weight: 650; }
+        input, select {
+            width: 100%; min-height: 42px; min-width: 0; padding: 7px 10px;
+            border: 1px solid #d4cede; border-radius: 8px; color: var(--ink); background: #fff;
+        }
+        .form-hint { margin-bottom: 10px; }
+        .button {
+            min-height: 40px; border-radius: 9px; font-weight: 700; padding: 8px 13px;
+            border: 1px solid transparent; background: var(--blue); color: #fff;
+        }
+        .button:hover:not(:disabled) { background: #452598; }
+        .button.secondary { color: var(--blue); background: var(--blue-light); border-color: #e7ddfa; }
+        .button.secondary:hover:not(:disabled) { background: #e8dcfc; }
+        .button.tertiary { color: var(--muted); background: #fff; border-color: var(--line); }
+        .button.tertiary:hover:not(:disabled) { background: #f2f5fb; }
+        .button:disabled, .button.secondary:disabled { background: #f2f0f6; color: #625d73; border-color: var(--line); }
+        .step-action { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 10px; }
+        .notice {
+            margin-bottom: 12px; padding: 10px 12px; border-radius: 9px; font-size: .88rem;
+            background: var(--blue-light); color: #49307e; overflow-wrap: anywhere;
+        }
+        .notice[data-tone="success"] { background: var(--green-light); color: var(--green); }
+        .notice[data-tone="warning"] { background: var(--amber-light); color: var(--amber); }
+        .notice[data-tone="error"] { background: var(--red-light); color: var(--red); }
+        .notice:empty { display: none; }
+        .workspace { grid-template-columns: minmax(0, 1.65fr) minmax(320px, 1fr); }
+        .map-panel { background: #f8f8fe; border: 1px solid var(--line); border-radius: 14px; }
+        #devices { display:block; width:100%; }
+        .walkthrough { padding:12px 14px; border-top:1px solid var(--line); background:white; border-radius:0 0 14px 14px; }
+        .walkthrough .map-bar { padding:0; }
+        .walkthrough button { padding:6px 10px; font-size:.82rem; }
+        #step-note { margin:6px 0 0; min-height:2.8em; line-height:1.4; }
+        #step-title[data-drop="true"] { color:var(--red); }
+        #step-title[data-drop="false"] { color:var(--green); }
+        #devices text { font: 650 17px "Segoe UI", sans-serif; fill:#4d4966; text-anchor:middle; }
+        .map-bar, .map-controls { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+        .map-bar { justify-content:space-between; padding:12px 14px 0; }
+        .timer { display:flex; align-items:center; gap:8px; color:var(--blue); font-weight:650; font-size:.86rem; }
+        #clock { display:grid; place-items:center; width:44px; height:44px; border-radius:50%; background:conic-gradient(var(--blue) var(--left,0%),#e6e2f5 0); }
+        #clock span { display:grid; place-items:center; width:36px; height:36px; border-radius:50%; background:white; font-variant-numeric:tabular-nums; }
+        .legend { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; margin-top:10px; color:var(--muted); font-size:.82rem; }
+        .legend span { display:flex; align-items:center; gap:6px; }
+        .legend span::before { content:""; width:10px; height:10px; border-radius:50%; background:#5735b7; }
+        .legend span:nth-child(2)::before { background:white; border:2px solid #abb0c9; }
+        #bridge-status { color:var(--green); font-weight:650; }
+        #bridge-status::before { background:#08775b; }
+        .map-controls { margin:12px 0; }
+        .map-controls .muted { flex:1 1 170px; }
+        .history { border-top:1px solid var(--line); padding-top:10px; font-size:.88rem; }
+        summary { cursor:pointer; font-weight:650; }
+        #neighbors, #rounds { max-height:230px; overflow:auto; }
+        #rounds summary { padding:7px 0; }
+        #neighbors p, #rounds p { margin:4px 0; overflow-wrap:anywhere; }
+        .pill { display: inline-block; border-radius: 20px; padding: 3px 8px; font-size: .74rem; font-weight: 700; }
+        .pill.offline { color: #4c5c78; background: #eaf0fa; }
+        .pill.green { color: var(--green); background: var(--green-light); }
+        .pill.red { color: var(--red); background: var(--red-light); }
+        .mesh-footer { margin-top: 10px; }
+        .balances { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+        .account { border-radius: 10px; border: 1px solid var(--line); background: #fbfaff; padding: 10px 12px; min-width: 0; }
+        .account-name { display: flex; gap: 6px; justify-content: space-between; align-items: baseline; flex-wrap: wrap; }
+        .account-name span { font-size: .78rem; overflow-wrap: anywhere; }
+        .money { font-weight: 750; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .account .money { font-size: 1.15rem; margin-top: 3px; }
+        .table-wrap { overflow: auto; border-radius: 8px; }
+        table { width: 100%; border-collapse: collapse; text-align: left; font-size: .86rem; }
+        th, td { padding: 9px 8px; border-bottom: 1px solid var(--line); }
+        th { font-size: .76rem; color: var(--muted); background: #f5f7fc; white-space: nowrap; }
+        td { overflow-wrap: anywhere; }
+        .activity { list-style: none; margin: 0; padding: 0; max-height: 310px; overflow: auto; }
+        .activity li { border-bottom: 1px solid var(--line); padding: 9px 1px; overflow-wrap: anywhere; }
+        .activity li:first-child { padding-top: 0; }
+        .activity li:last-child, tbody tr:last-child td { border-bottom: 0; }
+        .activity-meta { justify-content: space-between; align-items: baseline; }
+        .activity details, .table-wrap details { margin-top: 4px; }
+        summary { color: var(--blue); cursor: pointer; }
+        details code { overflow-wrap: anywhere; }
+        .activity time { flex-shrink: 0; }
+        .empty { padding: 12px; border-radius: 9px; background: #f7f5fa; color: var(--muted); font-size: .86rem; }
+        dialog { width: min(420px, calc(100% - 32px)); border: 1px solid var(--line); border-radius: 16px; padding: 22px; color: var(--ink); }
+        dialog::backdrop { background: #21173580; }
+        dialog p { margin: 8px 0 18px; }
+        dialog form { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+        @media (max-width: 800px) {
+            .hero, .workspace, .records { grid-template-columns: 1fr; }
+            .hero { gap: 22px; }
+            .form-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+        }
+        @media (max-width: 460px) {
+            .wrap { width: calc(100% - 24px); }
+            main { padding-top: 14px; }
+            .card, .hero { padding: 15px; }
+            .form-grid { grid-template-columns: 1fr; gap:10px; }
+            .balances { grid-template-columns:1fr; }
+            .route-panel { padding-inline: 4px; }
+            .route-label { font-size: .76rem; }
+            .route-status { font-size: .7rem; }
+        }
+        @media (max-width: 350px) {
+            .form-grid { grid-template-columns: 1fr; }
+        }
+        #failure { text-align:center; }
+        #failure h2 { color:var(--red); }
+        #failure-amount { font-size:1.6rem; }
+        #failure form { justify-content:center; }
+        #deadline { color:var(--amber); font-weight:650; }
+        #receipt { text-align:center; padding:28px 22px; max-height:90dvh; overflow:auto; }
+        #receipt .check { display:grid; place-items:center; margin:0 auto 12px; width:64px; height:64px;
+            border-radius:50%; background:var(--green-light); color:var(--green); font-size:36px; }
+        #receipt h2 { color:var(--green); font-size:1.5rem; }
+        #receipt-amount { display:block; font-size:2rem; letter-spacing:-.04em; }
+        #receipt-parties { overflow-wrap:anywhere; }
+        #receipt-balances { background:#f7f6fb; border-radius:12px; padding:12px; margin:16px 0; }
+        #receipt-balances div { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+        #receipt-balances div + div { margin-top:8px; }
+        #receipt button { width:100%; }
+    </style>
+</head>
+<body>
+<header class="topbar">
+    <div class="wrap">
+        <div class="brand"><span class="brand-mark" aria-hidden="true">⇄</span>Offline UPI Service</div>
+        <div id="connection" class="connection" role="status">Connecting to demo…</div>
+    </div>
+</header>
+
+<main class="wrap">
+    <section class="hero" aria-labelledby="page-title">
+        <div>
+            <h1 id="page-title">Send a payment without internet</h1>
+            <p>Track a simulated payment from the sender to the online bridge.</p>
+        </div>
+        <div class="route-panel">
+            <ol class="route" aria-label="Live payment route">
+                <li><span class="route-marker" aria-hidden="true">↗</span><span class="route-label">Sender</span><span class="route-status">Waiting</span></li>
+                <li><span class="route-marker" aria-hidden="true">•••</span><span class="route-label">Nearby phones</span><span class="route-status">Waiting</span></li>
+                <li><span class="route-marker" aria-hidden="true">⇄</span><span class="route-label">Online bridge</span><span class="route-status">Waiting</span></li>
+                <li><span class="route-marker" aria-hidden="true">₹</span><span class="route-label">Server</span><span class="route-status">Waiting</span></li>
+            </ol>
+        </div>
+    </section>
+
+    <section class="card pay-panel" aria-label="Payment details">
+        <form id="payment-form">
+            <div class="form-grid">
+                <label for="senderVpa">From VPA
+                    <select id="senderVpa" name="senderVpa" required></select>
+                </label>
+                <label for="receiverVpa">To VPA
+                    <select id="receiverVpa" name="receiverVpa" required></select>
+                </label>
+                <label for="amount">Amount (₹)
+                    <input id="amount" name="amount" type="number" min="0.01" step="0.01" value="500" required>
+                </label>
+                <button class="button" id="queue-button" type="submit" aria-haspopup="dialog" disabled>Pay</button>
+            </div>
+        </form>
+    </section>
+
+    <div class="workspace" id="network">
+            <section class="card" aria-labelledby="mesh-title">
+                <div class="section-header">
+                    <h2 id="mesh-title">Live packet map</h2>
+                    <button class="button tertiary" id="reset-button" type="button"
+                            aria-haspopup="dialog" disabled>Reset mesh</button>
+                </div>
+                <div class="map-panel">
+                    <div class="map-bar">
+                        <div><strong id="round-number">Round 0</strong><p class="muted" id="coverage"></p></div>
+                        <div class="timer"><span id="timer-status">Ready</span><div id="clock"><span id="seconds">5s</span></div></div>
+                    </div>
+                    <svg id="devices" viewBox="0 0 580 406" role="img" aria-label="Packet propagation"></svg>
+                    <div class="walkthrough" id="walkthrough" hidden>
+                        <div class="map-bar">
+                            <strong id="step-title"></strong>
+                            <div class="map-bar">
+                                <button class="button tertiary" id="prev-step" type="button">Previous</button>
+                                <button class="button secondary" id="next-step" type="button">Next arrival</button>
+                                <button class="button tertiary" id="replay-round" type="button">Replay</button>
+                            </div>
+                        </div>
+                        <p class="muted" id="step-note"></p>
+                    </div>
+                </div>
+                <div class="legend">
+                    <span>Has a copy</span><span>No copy</span><span id="bridge-status"></span>
+                    <b style="color:var(--green)">&#10003; Accepted</b><b style="color:var(--red)">&#10005; Duplicate dropped</b>
+                </div>
+                <div class="map-controls">
+                    <button class="button" id="pause-button" type="button" disabled>Pause</button>
+                    <button class="button secondary" id="gossip-button" type="button" disabled>Next round</button>
+                    <span class="muted" id="gossip-hint">Select Pay to start.</span>
+                </div>
+                <details class="history"><summary>Nearby phones per device</summary><div id="neighbors"></div></details>
+                <details class="history"><summary>Transfer history</summary><div id="rounds"></div></details>
+                <p class="muted mesh-footer" id="cache-info">Loading mesh state…</p>
+            </section>
+
+        <aside class="sidebar">
+            <section class="card" aria-labelledby="payment-title">
+                <div class="section-header">
+                    <h2 id="payment-title">Payment status</h2>
+                    <span id="payment-state" class="pill offline">Ready</span>
+                </div>
+                <div id="payment-summary" hidden>
+                    <strong id="payment-amount"></strong>
+                    <p id="participants"></p>
+                    <p class="muted" id="deadline" hidden></p>
+                </div>
+                <p class="notice" id="notice" role="status" aria-atomic="true"></p>
+                <div class="step-action">
+                    <button class="button secondary" id="upload-button" type="button" aria-describedby="upload-hint" disabled>Retry upload</button>
+                    <span class="muted" id="upload-hint">Waiting for a packet at the bridge.</span>
+                </div>
+            </section>
+            <section class="card" aria-labelledby="balances-title">
+                <div class="section-header"><h2 id="balances-title">Account balances</h2></div>
+                <p class="muted" id="balance-note">Balances change after settlement.</p>
+                <div class="balances" id="balances">
+                    <p class="muted">Loading accounts…</p>
+                </div>
+            </section>
+        </aside>
+    </div>
+
+    <div class="records">
+        <section class="card" aria-labelledby="ledger-title">
+            <div class="section-header"><h2 id="ledger-title">Transaction ledger</h2></div>
+            <p class="empty" id="ledger-empty">Loading transactions…</p>
+            <div class="table-wrap" id="ledger-table" tabindex="0" role="region" aria-labelledby="ledger-title" hidden>
+                <table>
+                    <thead>
+                        <tr>
+                            <th scope="col">Payment</th><th scope="col">Amount</th>
+                            <th scope="col">Status</th><th scope="col">Processed</th>
+                        </tr>
+                    </thead>
+                    <tbody id="transactions"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="card" aria-labelledby="activity-title">
+            <div class="section-header"><h2 id="activity-title">Activity</h2></div>
+            <p class="empty" id="activity-empty">Actions and upload results will appear here.</p>
+            <ol class="activity" id="activity"></ol>
+        </section>
+    </div>
+</main>
+
+<dialog id="receipt" aria-labelledby="receipt-title" aria-describedby="receipt-parties">
+    <div class="check" aria-hidden="true">&#10003;</div>
+    <h2 id="receipt-title">Paid</h2>
+    <strong id="receipt-amount"></strong>
+    <p id="receipt-parties"></p>
+    <div id="receipt-balances"></div>
+    <p class="muted" id="receipt-reference"></p>
+    <form method="dialog"><button class="button" id="done" autofocus>Done</button></form>
+</dialog>
+
+<dialog id="failure" aria-labelledby="failure-title" aria-describedby="failure-reason">
+    <h2 id="failure-title">Payment failed</h2>
+    <strong id="failure-amount"></strong>
+    <p id="failure-party"></p>
+    <p id="failure-reason"></p>
+    <p class="muted">No money was debited. You can start a new payment.</p>
+    <form method="dialog"><button class="button" autofocus>Done</button></form>
+</dialog>
+
+<dialog id="pin-dialog" aria-labelledby="pin-title">
+    <h2 id="pin-title">Confirm demo payment</h2>
+    <p id="pin-details"></p>
+    <form id="pin-form">
+        <label for="pin">Demo PIN
+            <input id="pin" type="password" inputmode="numeric" autocomplete="off" pattern="[0-9]{4}"
+                   title="Enter four demo digits" maxlength="4" aria-describedby="pay-hint" autofocus required>
+        </label>
+        <small id="pay-hint" class="muted">Use any four dummy digits. Never enter your real UPI PIN.</small>
+        <div class="pin-actions">
+            <button type="button" class="button tertiary" id="cancel-pin">Cancel</button>
+            <button type="submit" class="button" id="confirm-pin">Confirm payment</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="reset-dialog" aria-labelledby="reset-title" aria-describedby="reset-description">
+    <h2 id="reset-title">Reset the mesh?</h2>
+    <p id="reset-description">This reshuffles the phones, clears their packets and empties the duplicate cache. Account balances and transaction history stay in place.</p>
+    <form method="dialog">
+        <button class="button tertiary" value="cancel" autofocus>Cancel</button>
+        <button class="button" value="reset">Clear and reshuffle</button>
+    </form>
+</dialog>
+
+<script>
+    const byId = id => document.getElementById(id);
+    const controls = {
+        queue: byId('queue-button'),
+        gossip: byId('gossip-button'),
+        upload: byId('upload-button'),
+        reset: byId('reset-button')
+    };
+    const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
+    const processedTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'short' });
+    const escaped = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+    const sender = byId('senderVpa');
+    const receiver = byId('receiverVpa');
+    const routeStages = [...document.querySelectorAll('.route li')];
+    const outcomeLabels = {
+        FAILED: 'Payment failed',
+        SETTLED: 'Payment settled',
+        REJECTED: 'Payment rejected',
+        DUPLICATE_DROPPED: 'Duplicate ignored',
+        INVALID: 'Packet rejected',
+        UNCONFIRMED: 'Awaiting ledger'
+    };
+
+    let mesh;
+    let accounts = [];
+    let accountChoices = '';
+    let renderedTransactions;
+    let latestPacket;
+    let payment;
+    let draft;
+    const pinDialog = byId('pin-dialog');
+    const pinInput = byId('pin');
+    byId('cancel-pin').addEventListener('click', () => pinDialog.close());
+    pinDialog.addEventListener('close', () => {
+        if (pinDialog.open) return;
+        pinInput.value = '';
+        draft = undefined;
+    });
+    let connected = false;
+    let busy = false;
+    let refreshPending;
+
+    function safe(value) {
+        return String(value ?? '').replace(/[&<>"']/g, char => escaped[char]);
+    }
+
+    function countLabel(count, singular, plural = singular + 's') {
+        return `${count} ${count === 1 ? singular : plural}`;
+    }
+
+    async function api(path, body) {
+        const response = await fetch('/api/' + path, body === undefined ? undefined : {
+            method: 'POST',
+            headers: body === null ? undefined : { 'Content-Type': 'application/json' },
+            body: body === null ? undefined : JSON.stringify(body)
+        });
+        if (!response.ok) throw new Error(`Request failed (HTTP ${response.status}).`);
+        return response.json();
+    }
+
+    function notice(message, tone = 'info') {
+        byId('notice').dataset.tone = tone;
+        byId('notice').textContent = message;
+    }
+
+    function addActivity(title, detail, technical) {
+        const entry = document.createElement('li');
+        const meta = document.createElement('div');
+        meta.className = 'activity-meta';
+        const label = document.createElement('strong');
+        label.textContent = title;
+        const time = document.createElement('time');
+        const now = new Date();
+        time.className = 'muted';
+        time.dateTime = now.toISOString();
+        time.textContent = now.toLocaleTimeString();
+        const description = document.createElement('p');
+        description.className = 'muted';
+        description.textContent = detail;
+        meta.append(label, time);
+        entry.append(meta, description);
+        if (technical) {
+            const details = document.createElement('details');
+            const summary = document.createElement('summary');
+            const code = document.createElement('code');
+            summary.textContent = 'Packet details';
+            code.textContent = technical;
+            details.append(summary, code);
+            entry.append(details);
+        }
+        const activity = byId('activity');
+        activity.prepend(entry);
+        if (activity.children.length > 30) activity.lastElementChild.remove();
+        byId('activity-empty').hidden = true;
+    }
+
+
+    const intervalMs = 5000;
+    let paused = false;
+    let remaining = intervalMs;
+    let lastTick = performance.now();
+    let forwarding = false;
+    let stalled = false;
+    let mapKey = '';
+
+    function tick() {
+        const now = performance.now();
+        const deadline = byId('deadline');
+        const expires = pendingPayments.get(latestPacket?.fullId)?.expires;
+        deadline.hidden = !expires;
+        if (expires) {
+            const seconds = Math.max(0, Math.ceil((expires - now) / 1000));
+            deadline.textContent = seconds ? 'Bridge delivery deadline in ' + seconds + 's (continues while paused)' : 'Checking delivery...';
+            if (!seconds && !busy && connected && !refreshPending && now >= nextDeadlineCheck) {
+                nextDeadlineCheck = now + 1000;
+                refresh();
+            }
+        }
+        const visible = !busy && connected && !resetDialog.open && !pinDialog.open && !receipt.open && !failure.open && !document.hidden;
+        if (visible && playback?.playing) {
+            playback.elapsed += now - lastTick;
+            if (playback.elapsed >= playback.duration) {
+                playback.elapsed -= playback.duration;
+                if (playback.index + 1 < playback.routes.length) {
+                    playback.index++;
+                    paintArrival();
+                } else {
+                    playback.playing = false;
+                    showReceipt();
+                }
+            }
+        }
+        const running = forwarding && !paused && visible && !receipt.open;
+        if (running) remaining = Math.max(0, remaining - (now - lastTick));
+        lastTick = now;
+        byId('clock').style.setProperty('--left', `${forwarding ? remaining / intervalMs * 100 : 0}%`);
+        byId('seconds').textContent = forwarding ? `${Math.ceil(remaining / 1000)}s` : mesh?.devices.some(d => d.seenPacketIds.length) ? '\u2013' : '5s';
+        byId('timer-status').textContent = !connected ? 'Offline' : latestPacket?.outcome === 'FAILED' && !forwarding ? 'Payment failed' : stalled ? 'No route'
+            : !forwarding ? mesh.devices.some(d => d.packetCount) ? 'Bridge reached' : 'Ready'
+            : paused || resetDialog.open || receipt.open || failure.open ? 'Paused' : busy ? 'Updating' : 'Next hop in';
+        if (running && !remaining && !refreshPending) controls.gossip.click();
+    }
+
+    byId('pause-button').addEventListener('click', () => {
+        paused = !paused;
+        if (playback?.routes.length) {
+            playback.playing = !paused;
+            playback.duration = Math.min(2000, 4500 / playback.routes.length);
+            if (!paused) remaining = intervalMs;
+            paintArrival();
+        }
+        updateControls();
+    });
+    document.addEventListener('visibilitychange', () => { lastTick = performance.now(); });
+
+    const phoneName = id => id === 'phone-alice' ? 'Sender' : id === 'phone-bridge' ? 'Bridge' : id.replace('phone-stranger', 'R');
+    let playback;
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
+    function drawNetwork(devices, history, layout) {
+        const round = history[0]?.round ?? 0;
+        const id = latestPacket?.id ?? history[0]?.routes[0]?.packetId ?? devices.find(d => d.packetCount)?.packetIds[0];
+        const key = JSON.stringify([id, round, layout.positions]);
+        if (key === mapKey) return;
+        mapKey = key;
+        const routes = latestPacket?.outcome === 'FAILED' ? [] : (history[0]?.routes ?? []).filter(r => r.packetId === id);
+        const first = new Map();
+        for (const entry of [...history].reverse()) {
+            for (const r of entry.routes) {
+                if (r.packetId === id && !r.duplicate) first.set(r.to, {...r, round:entry.round});
+            }
+        }
+        playback = {devices, layout, routes, id, round, first, index:0, elapsed:0,
+            duration:Math.min(2000, 4500 / Math.max(1, routes.length)), playing:routes.length > 0};
+        byId('walkthrough').hidden = !routes.length;
+        byId('round-number').textContent = `Round ${round}`;
+        paintArrival();
+    }
+
+    function fallingCopy(envelope, flight, duration, x) {
+        // Keep the original on the phone. Only the incoming envelope falls away.
+        const fall = Math.min(650, (duration - flight) * .8);
+        const side = x > 530 ? -1 : 1;
+        const timing = `begin="${flight}ms" dur="${fall}ms" fill="freeze"`;
+        return `<g class="discarded-copy">
+            <animateTransform attributeName="transform" type="translate" ${timing}
+                values="0 0;${side * 22} -4;${side * 30} 8;${side * 34} 40" keyTimes="0;.3;.6;1"/>
+            <animate attributeName="opacity" ${timing} values="1;1;0" keyTimes="0;.5;1"/>
+            <g>
+                <animateTransform attributeName="transform" type="rotate" ${timing} from="0" to="${side * 32}"/>
+                <g>
+                    <animateTransform attributeName="transform" type="scale" ${timing} from="1" to=".55"/>
+                    <circle r="17" fill="#5735b7" stroke="white" stroke-width="2"/>${envelope}
+                </g>
+            </g>
+        </g>`;
+    }
+
+    function paintArrival() {
+        const {devices, layout, routes, id, round, first, index, duration, playing} = playback;
+        const route = routes[index];
+        const holders = new Set(devices.filter(d => d.packetIds.includes(id)).map(d => d.deviceId));
+        // Reconstruct this point in the replay from the final state and remaining arrivals.
+        for (const later of routes.slice(index + 1)) {
+            if (!later.duplicate) holders.delete(later.to);
+            holders.add(later.from);
+        }
+        const svg = byId('devices');
+        const coverage = `${holders.size} of ${devices.length} phones hold ${id ? 'packet ' + id : 'a packet'}`;
+        byId('coverage').textContent = coverage;
+        const arrival = first.get('phone-bridge');
+        byId('bridge-status').textContent = !holders.has('phone-bridge') ? 'Online bridge'
+            : !arrival ? 'Bridge received' : arrival.from === 'phone-alice' ? 'Delivered directly' : 'Delivered via ' + phoneName(arrival.from);
+        const envelope = `<rect x="-12" y="-8" width="24" height="16" rx="3" fill="white"/>
+            <path d="M-11 -6 L0 2 L11 -6" fill="none" stroke="#5735b7" stroke-width="2"/>`;
+        let path = '', overlay = '', description = '';
+        const flight = playing && !reducedMotion.matches ? Math.min(650, duration * .48) : 0;
+        if (route) {
+            const {from,to,duplicate} = route;
+            const a = layout.positions[from], b = layout.positions[to];
+            const prior = first.get(to);
+            const dest = phoneName(to);
+            const title = byId('step-title');
+            title.dataset.drop = String(duplicate);
+            title.textContent = `${index + 1} of ${routes.length} \u2022 ${phoneName(from)} \u2192 ${dest} \u2022 ${duplicate ? 'Duplicate dropped' : 'Accepted'}`;
+            const why = to === 'phone-alice' ? 'The sender created this packet.'
+                : prior ? `${dest} first received it from ${phoneName(prior.from)} in round ${prior.round}.`
+                : `${dest} has already seen this packet ID.`;
+            byId('step-note').textContent = duplicate
+                ? why + (to === 'phone-bridge' ? ' No second upload.' : ' It remembers the ID and drops this copy.')
+                : to === 'phone-bridge' ? 'First arrival at the bridge. It uploads the packet once. Other phones can still send copies.'
+                : `First arrival at ${dest}. It saves the packet ID and keeps one copy. ${route.remainingTtl ? route.remainingTtl + ' hops left.' : 'No hops left.'}`;
+            description = title.textContent + '. ' + byId('step-note').textContent;
+            byId('prev-step').disabled = index === 0;
+            byId('next-step').disabled = index === routes.length - 1;
+            const color = duplicate ? '#c62836' : '#08775b';
+            path = `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="#7956c9" stroke-width="3" stroke-dasharray="7 5"/>
+                <circle cx="${a.x}" cy="${a.y}" r="24" fill="none" stroke="#7956c9" stroke-width="3"/>`;
+            if (flight) overlay = `<g><animateTransform attributeName="transform" type="translate"
+                from="${a.x} ${a.y}" to="${b.x} ${b.y}" dur="${flight}ms" fill="freeze"/>
+                ${duplicate ? fallingCopy(envelope, flight, duration, b.x) :
+                    `<circle r="17" fill="#5735b7"/>${envelope}
+                    <set attributeName="visibility" to="hidden" begin="${flight}ms"/>`}
+                </g>`;
+            overlay += `<g transform="translate(${b.x} ${b.y})" ${flight ? 'visibility="hidden"' : ''}>
+                ${flight ? '<set attributeName="visibility" to="visible" begin="' + flight + 'ms"/>' : ''}
+                <circle r="24" fill="none" stroke="${color}" stroke-width="3"/>
+                <g transform="translate(${duplicate ? -19 : 19} -12)">
+                    <circle r="${duplicate ? 13 : 11}" fill="${color}" stroke="white" stroke-width="2"/>
+                    <path d="${duplicate ? 'M-5 -5 L5 5 M5 -5 L-5 5' : 'M-5 0 l4 4 l6 -8'}" fill="none" stroke="white" stroke-width="3" stroke-linecap="round"/>
+                </g></g>`;
+        }
+        svg.setAttribute('aria-label', coverage + '. ' + description);
+        const points = [];
+        for (const d of devices) {
+            const {x,y} = layout.positions[d.deviceId];
+            const label = phoneName(d.deviceId);
+            const held = holders.has(d.deviceId);
+            const arriving = flight && route.to === d.deviceId && !route.duplicate;
+            const color = d.hasInternet ? '#08775b' : '#5735b7';
+            points.push(`<g class="device" transform="translate(${x} ${y})">
+                <title>${safe(deviceLabel(d.deviceId))} / ${d.hasInternet ? 'Online' : 'Offline'} / In range: ${safe(d.neighbors.map(deviceLabel).join(", "))}</title>
+                <circle r="19" fill="white" stroke="${d.hasInternet || d.deviceId === 'phone-alice' ? color : '#cecddd'}" stroke-width="2"/>
+                <circle r="6" fill="${d.hasInternet ? color : '#b1aec5'}"/>
+                ${held ? `<g class="packet" ${arriving ? 'visibility="hidden"' : ''}>
+                    ${arriving ? '<set attributeName="visibility" to="visible" begin="' + flight + 'ms"/>' : ''}
+                    <circle r="20" fill="${color}"/>${envelope}</g>` : ''}
+                <text y="40" stroke="#f8f8fe" stroke-width="5" paint-order="stroke">${label}</text>
+                </g>`);
+        }
+        svg.innerHTML = path + points.join('') + overlay;
+        svg.setCurrentTime(0);
+    }
+
+    function reviewArrival(offset) {
+        paused = true;
+        playback.playing = false;
+        playback.index += offset;
+        paintArrival();
+        updateControls();
+    }
+
+    byId('prev-step').addEventListener('click', () => reviewArrival(-1));
+    byId('next-step').addEventListener('click', () => reviewArrival(1));
+    byId('replay-round').addEventListener('click', () => {
+        paused = true;
+        Object.assign(playback, {index:0, elapsed:0, duration:2200, playing:true});
+        paintArrival();
+        updateControls();
+    });
+
+    function updateControls() {
+        const devices = mesh?.devices ?? [];
+        const bridges = devices.filter(device => device.hasInternet);
+        const started = devices.some(device => device.seenPacketIds.length);
+        const atBridge = bridges
+            .reduce((count, device) => count + device.packetCount, 0);
+        const bridgePackets = new Set(bridges.flatMap(device => device.packetIds));
+        const needsSharing = latestPacket ? !bridgePackets.has(latestPacket.id)
+            : devices.some(device => device.seenPacketIds.some(id => !bridgePackets.has(id)));
+        const unavailable = busy || !connected;
+
+        controls.queue.disabled = unavailable || accounts.length < 2;
+        forwarding = Boolean(mesh?.canForward);
+        stalled = started && needsSharing && !forwarding;
+        controls.gossip.disabled = unavailable || !forwarding;
+        byId('pause-button').disabled = unavailable || !forwarding;
+        byId('pause-button').textContent = paused ? 'Resume' : 'Pause';
+        tick();
+        controls.upload.hidden = atBridge === 0;
+        controls.upload.disabled = unavailable || atBridge === 0;
+        controls.reset.disabled = unavailable;
+        byId('gossip-hint').textContent = paused && forwarding ? 'Automatic rounds paused. Replay only reviews recorded arrivals.' : !started ? 'Select Pay to start.'
+            : latestPacket?.outcome === 'FAILED' ? 'Payment failed. Select Pay to try again.'
+            : stalled ? 'No copies can travel further. Waiting for the delivery deadline.'
+            : forwarding && !needsSharing ? 'Bridge reached. Other relays still forward independently.'
+            : forwarding ? 'Use Previous or Next arrival to pause and inspect a single transmission.'
+            : 'Bridge reached. No more hops remain.';
+        const uploadHint = latestPacket?.outcome === 'SETTLED' && !needsSharing
+            ? 'Already paid. Retry to test duplicate detection.'
+            : `${countLabel(atBridge, 'packet')} held at the bridge.`;
+        byId('upload-hint').textContent = atBridge ? uploadHint : 'Waiting for a packet at the bridge.';
+        byId('confirm-pin').disabled = unavailable;
+        byId('payment-summary').hidden = !payment;
+        const status = byId('payment-state');
+        status.textContent = outcomeLabels[latestPacket?.outcome] ??
+            (stalled ? 'No route' : needsSharing ? 'Forwarding' : atBridge ? 'Awaiting confirmation' : 'Ready');
+        status.className = 'pill ' + (latestPacket?.outcome === 'SETTLED' ? 'green'
+            : ['INVALID', 'REJECTED', 'FAILED'].includes(latestPacket?.outcome) ? 'red' : 'offline');
+        renderRoute(devices);
+    }
+
+    function renderRoute(devices) {
+        const carrying = latestPacket
+            ? devices.filter(device => device.packetIds.includes(latestPacket.id))
+            : devices.filter(device => device.packetCount > 0);
+        const shared = carrying.some(device => !device.hasInternet && device.deviceId !== 'phone-alice');
+        const bridged = carrying.some(device => device.hasInternet);
+        const queued = carrying.length > 0 || stalled;
+        const outcome = latestPacket?.outcome;
+        const current = outcome === 'FAILED' ? 1 : outcome ? 3 : bridged ? 2 : queued ? 1 : 0;
+        const statuses = [
+            queued ? 'Handed off' : 'Ready to pay',
+            stalled ? 'No route' : shared ? 'Copies held' : bridged ? 'Finished' : 'Waiting for a packet',
+            outcome === 'FAILED' ? 'Not reached' : bridged ? (outcome ? 'Copy retained' : 'Awaiting confirmation') : 'Waiting for a copy',
+            outcomeLabels[outcome] ?? 'Waiting for settlement'
+        ];
+
+        routeStages.forEach((stage, index) => {
+            if (connected && index === current) stage.setAttribute('aria-current', 'step');
+            else stage.removeAttribute('aria-current');
+            stage.toggleAttribute('data-reached', connected && (index < current || (index === 3 && outcome === 'SETTLED')));
+            const status = connected ? statuses[index] : mesh ? 'Unavailable' : 'Waiting';
+            stage.querySelector('.route-status').textContent = status;
+        });
+    }
+
+    function renderMesh(state) {
+        const devices = state.devices;
+        const history = state.recentRounds;
+        const last = history[0];
+        drawNetwork(devices, history, state.layout);
+        const neighbors = byId('neighbors');
+        const layoutKey = JSON.stringify(state.layout);
+        if (neighbors.dataset.layout !== layoutKey) {
+            neighbors.dataset.layout = layoutKey;
+            neighbors.innerHTML = `<p class="muted">Range of ${state.layout.range} map units. Each relay picks two neighbors independently, excluding the previous sender. The receiver checks the packet ID on arrival.</p>`
+                + devices.map(d => `<p><strong>${safe(deviceLabel(d.deviceId))}</strong> &rarr; ${safe(d.neighbors.map(deviceLabel).join(', '))}</p>`).join('');
+        }
+        const rounds = byId('rounds');
+        // Preserve expanded rounds across automatic dashboard refreshes.
+        const key = JSON.stringify(history);
+        if (rounds.dataset.history !== key) {
+            rounds.dataset.history = key;
+            rounds.innerHTML = history.map(entry => `
+                <details ${entry === last ? 'open' : ''}>
+                    <summary>Round ${entry.round} &middot; ${countLabel(entry.transfers, 'transmission')} from ${countLabel(entry.emitters.length, 'sender')} &middot; ${entry.routes.filter(r => r.duplicate).length} dropped</summary>
+                    ${entry.routes.map(route => `<p>${safe(deviceLabel(route.from))} → ${safe(deviceLabel(route.to))}
+                        <span class="muted"> · ${safe(route.packetId)} · TTL ${route.remainingTtl}</span> <strong style="color:${route.duplicate ? 'var(--red)' : '#08775b'}">${route.duplicate ? 'Duplicate dropped' : 'Accepted'}</strong></p>`).join('')
+                        || '<p>No new copies this round.</p>'}
+                </details>`).join('');
+            rounds.scrollTop = 0;
+        }
+        byId('cache-info').textContent = countLabel(state.idempotencyCacheSize,
+            'packet fingerprint in the duplicate cache', 'packet fingerprints in the duplicate cache');
+    }
+
+    function deviceLabel(id) {
+        if (id === 'phone-alice') return 'Sender phone';
+        if (id === 'phone-bridge') return 'Bridge phone';
+        return id.replace(/^phone-stranger(\d+)$/, 'Relay $1');
+    }
+
+    function accountName(vpa) {
+        return accounts.find(account => account.vpa === vpa)?.holderName ?? vpa;
+    }
+
+    function syncReceiver() {
+        for (const option of receiver.options) option.disabled = option.value === sender.value;
+        if (receiver.value === sender.value) {
+            receiver.value = [...receiver.options].find(option => !option.disabled)?.value ?? '';
+        }
+    }
+
+    function renderBalance(account) {
+        const before = payment?.balances.get(account.vpa);
+        const delta = before == null ? 0 : Math.round((account.balance - before) * 100) / 100;
+        return `<article class="account ${delta ? 'changed' : ''}">
+                <div class="account-name">
+                    <strong>${safe(account.holderName)}</strong>
+                    <span class="muted">${safe(account.vpa)}</span>
+                </div>
+                <p class="money">${currency.format(account.balance)}</p>
+                ${delta ? `<div class="delta ${delta > 0 ? 'credit' : 'debit'}">
+                    ${delta > 0 ? '+' : '-'}${currency.format(Math.abs(delta))}</div>
+                    <small class="muted">Was ${currency.format(before)}</small>` : ''}
+            </article>`;
+    }
+
+    function renderAccounts() {
+        const choices = accounts.map(account => `
+            <option value="${safe(account.vpa)}">${safe(account.holderName)} · ${safe(account.vpa)}</option>
+        `).join('');
+        if (accountChoices !== choices) {
+            const previousSender = sender.value;
+            const previousReceiver = receiver.value;
+            sender.innerHTML = receiver.innerHTML = choices;
+            if (accounts.some(account => account.vpa === previousSender)) sender.value = previousSender;
+            if (accounts.some(account => account.vpa === previousReceiver)) receiver.value = previousReceiver;
+            accountChoices = choices;
+            syncReceiver();
+        }
+
+        byId('balance-note').textContent = payment
+            ? 'Changes since you confirmed this payment.' : 'Balances change after settlement.';
+        byId('balances').innerHTML = accounts.map(renderBalance).join('') || '<p class="muted">No demo accounts available.</p>';
+    }
+
+    function renderTransactions(transactions) {
+        const snapshot = JSON.stringify(transactions);
+        if (snapshot === renderedTransactions) return;
+        renderedTransactions = snapshot;
+        byId('ledger-empty').textContent = 'The ledger fills after the bridge uploads a payment.';
+        byId('ledger-empty').hidden = transactions.length > 0;
+        byId('ledger-table').hidden = transactions.length === 0;
+        byId('transactions').innerHTML = transactions.map(tx => `
+            <tr>
+                <td>
+                    <strong>${safe(accountName(tx.senderVpa))} → ${safe(accountName(tx.receiverVpa))}</strong>
+                    <details>
+                        <summary>Details</summary>
+                        <div class="muted">#${safe(tx.id)} · ${safe(tx.senderVpa)} → ${safe(tx.receiverVpa)}</div>
+                        <div class="muted">${safe(deviceLabel(tx.bridgeNodeId ?? 'Unknown bridge'))} · ${countLabel(tx.hopCount, 'hop')}</div>
+                    </details>
+                </td>
+                <td class="money">${currency.format(tx.amount)}</td>
+                <td><span class="pill ${tx.status === 'SETTLED' ? 'green' : 'red'}">${tx.status === 'SETTLED' ? 'Settled' : 'Rejected'}</span></td>
+                <td>${safe(processedTime.format(new Date(tx.settledAt)))}</td>
+            </tr>
+        `).join('');
+    }
+
+    const failure = byId('failure');
+    const pendingPayments = new Map();
+    const failedPayments = [];
+    let nextDeadlineCheck = 0;
+    const failureReasons = {
+        TTL_EXPIRED: 'The remaining copies ran out of hops.',
+        DUPLICATES: 'Every last copy reached a phone that had already seen it.',
+        TIMEOUT: 'Time ran out while copies were still in the mesh.'
+    };
+
+    function observeDeliveries(state, transactions) {
+        for (const [id, item] of pendingPayments) {
+            const delivery = state.deliveries[id];
+            if (transactions.some(tx => tx.packetHash === item.hash) || !delivery) {
+                // A bridge receipt ends this timer, even if the ledger refresh is still pending.
+                pendingPayments.delete(id);
+                continue;
+            }
+            if (delivery.reason === 'PENDING') {
+                item.expires = performance.now() + delivery.remainingMs;
+                continue;
+            }
+            pendingPayments.delete(id);
+            const reason = 'The packet did not reach the bridge within 30 seconds. ' + failureReasons[delivery.reason];
+            if (latestPacket?.fullId === id) {
+                latestPacket.outcome = 'FAILED';
+                notice('Payment failed. ' + reason, 'error');
+                mapKey = '';
+            }
+            failedPayments.push({...item, reason});
+            addActivity('Payment failed', item.party, reason);
+        }
+        if (failedPayments.length) showReceipt();
+    }
+
+    const receipt = byId('receipt');
+    const pendingReceipts = [];
+    let knownTransactions;
+
+    function showReceipt() {
+        if (document.querySelector('dialog[open]')) return;
+        if (failedPayments.length) {
+            const item = failedPayments.shift();
+            byId('failure-amount').textContent = currency.format(item.amount);
+            byId('failure-party').textContent = item.party;
+            byId('failure-reason').textContent = item.reason;
+            failure.showModal();
+            return;
+        }
+        if (playback?.playing || !pendingReceipts.length) return;
+        const tx = pendingReceipts.shift();
+        byId('receipt-amount').textContent = currency.format(tx.amount);
+        byId('receipt-parties').textContent = tx.senderVpa + ' \u2192 ' + tx.receiverVpa;
+        byId('receipt-reference').textContent = 'Simulated payment / Transaction #' + tx.id;
+        byId('receipt-balances').innerHTML = [tx.senderVpa, tx.receiverVpa].map(vpa => {
+            const account = accounts.find(a => a.vpa === vpa);
+            return account ? `<div><span>${safe(account.holderName)} balance</span>
+                <strong>${currency.format(account.balance)}</strong></div>` : '';
+        }).join('');
+        receipt.showModal();
+    }
+
+    for (const dialog of document.querySelectorAll('dialog')) dialog.addEventListener('close', showReceipt);
+
+    function observeLedger(transactions) {
+        const tracked = transactions.find(tx => tx.packetHash === latestPacket?.hash);
+        if (tracked) {
+            latestPacket.outcome = tracked.status;
+            latestPacket.transactionId = tracked.id;
+        }
+        if (knownTransactions) {
+            for (const tx of [...transactions].reverse()) {
+                if (knownTransactions.has(tx.id)) continue;
+                if (tx.status === 'SETTLED') {
+                    pendingReceipts.push(tx);
+                    notice('Payment settled. Both balances updated.', 'success');
+                } else if (tx.status === 'REJECTED') {
+                    notice('Payment rejected. Insufficient balance.', 'warning');
+                }
+            }
+        }
+        knownTransactions = new Set(transactions.map(tx => tx.id));
+        if (pendingReceipts.length) setTimeout(showReceipt, 950);
+    }
+
+    function refresh() {
+        if (refreshPending) return refreshPending;
+        refreshPending = Promise.all([api('mesh/state'), api('transactions')])
+            .then(async ([state, transactions]) => {
+                const accountData = await api('accounts');
+                mesh = state;
+                if (latestPacket && !state.devices.some(device => device.seenPacketIds.includes(latestPacket.id))) {
+                    latestPacket = payment = undefined;
+                }
+                if (latestPacket?.outcome === 'UNCONFIRMED') {
+                    const tx = transactions.find(tx => tx.id === latestPacket.transactionId);
+                    if (tx) latestPacket.outcome = tx.status;
+                }
+                accounts = accountData;
+                observeDeliveries(state, transactions);
+                renderMesh(state);
+                renderAccounts();
+                renderTransactions(transactions);
+                observeLedger(transactions);
+                const connection = byId('connection');
+                connected = true;
+                if (!connection.dataset.state) {
+                    notice('Choose two demo accounts, enter an amount and select Pay.');
+                }
+                connection.dataset.state = 'online';
+                connection.textContent = 'Demo connected';
+                return transactions;
+            })
+            .catch(() => {
+                const connection = byId('connection');
+                connected = false;
+                connection.dataset.state = 'offline';
+                connection.textContent = 'Connection lost · retrying';
+                if (!mesh) {
+                    byId('cache-info').textContent = 'Mesh state unavailable.';
+                    byId('balances').textContent = 'Accounts unavailable.';
+                    byId('ledger-empty').textContent = 'Transactions unavailable.';
+                }
+                return null;
+            })
+            .finally(() => {
+                refreshPending = undefined;
+                updateControls();
+            });
+        return refreshPending;
+    }
+
+    async function runAction(progress, action) {
+        if (busy) return;
+        busy = true;
+        updateControls();
+        notice(progress);
+        try {
+            await refreshPending;
+            await action();
+        } catch (error) {
+            notice(error.message || 'The demo request failed. Try again.', 'error');
+            addActivity('Action failed', error.message || 'Unable to reach the backend.');
+            await refresh();
+        } finally {
+            busy = false;
+            updateControls();
+        }
+    }
+
+    sender.addEventListener('change', syncReceiver);
+
+    byId('payment-form').addEventListener('submit', event => {
+        event.preventDefault();
+        if (controls.queue.disabled) return;
+        const senderVpa = sender.value;
+        const receiverVpa = receiver.value;
+        const amount = byId('amount').valueAsNumber;
+        if (senderVpa === receiverVpa) {
+            notice('Choose a different account to receive the payment.', 'error');
+            receiver.focus();
+            return;
+        }
+
+        draft = {senderVpa, receiverVpa, amount};
+        byId('pin-details').textContent = `Pay ${currency.format(amount)} from ${senderVpa} to ${receiverVpa}`;
+        pinInput.value = '';
+        pinDialog.showModal();
+    });
+
+    byId('pin-form').addEventListener('submit', event => {
+        event.preventDefault();
+        if (!draft || busy || !connected) return;
+        const {senderVpa, receiverVpa, amount} = draft;
+        const pin = pinInput.value;
+        pinInput.value = '';
+        pinDialog.close();
+        runAction('Encrypting the payment…', async () => {
+            const packet = await api('demo/send', {
+                senderVpa,
+                receiverVpa,
+                amount,
+                pin,
+                ttl: 5,
+                startDevice: 'phone-alice'
+            });
+            latestPacket = { id: packet.packetId.slice(0, 8), fullId: packet.packetId, hash: packet.packetHash };
+            pendingPayments.set(packet.packetId, {
+                hash: packet.packetHash, amount, party: senderVpa + ' to ' + receiverVpa + ' / ' + latestPacket.id
+            });
+            payment = {balances: new Map(accounts.map(a => [a.vpa, a.balance]))};
+            byId('payment-amount').textContent = currency.format(amount);
+            byId('participants').textContent = senderVpa + ' \u2192 ' + receiverVpa;
+            addActivity('First handoff',
+                `${accountName(senderVpa)} → ${accountName(receiverVpa)} · ${currency.format(amount)}`,
+                `Packet ${latestPacket.id} · ${packet.injectedAt} · ${packet.ttl} hops allowed · Ciphertext: ${packet.ciphertextPreview}`);
+            remaining = intervalMs;
+            paused = stalled = false;
+            notice('First handoff complete. Watch the packet move across the map.');
+            await refresh();
+            byId('network').scrollIntoView({
+                behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+                block: 'start'
+            });
+        });
+    });
+
+    controls.gossip.addEventListener('click', () => runAction('Sharing packets with nearby phones…', async () => {
+        remaining = intervalMs;
+        const result = await api('mesh/gossip', null);
+        const detail = countLabel(result.transfers, 'transmission') + ', ' + result.routes.filter(r => r.duplicate).length + ' duplicates dropped.';
+        addActivity(`Gossip round ${result.round}`, detail);
+        await refresh();
+        if (latestPacket?.outcome === 'FAILED') return;
+        if (latestPacket?.outcome === 'SETTLED') notice('Paid. Both balances updated.', 'success');
+        else if (latestPacket?.outcome === 'REJECTED') notice('Payment rejected. Insufficient balance.', 'warning');
+        else if (!result.routes.some(t => t.to === 'phone-bridge')) {
+            notice(stalled ? 'No copies can travel further.' : detail);
+        }
+    }));
+
+    controls.upload.addEventListener('click', () => runAction('Uploading bridge packets…', async () => {
+        const upload = await api('mesh/flush', null);
+        const transactions = await refresh();
+        const outcomes = upload.results.map(result => {
+            // The ledger provides the final status when the upload response only confirms processing.
+            const tx = transactions?.find(tx => tx.id === result.transactionId);
+            const outcome = result.outcome === 'SETTLED' ? tx?.status ?? 'UNCONFIRMED' : result.outcome;
+            const detail = tx
+                ? `${accountName(tx.senderVpa)} → ${accountName(tx.receiverVpa)} · ${currency.format(tx.amount)}${outcome === 'REJECTED' ? ' · Insufficient balance' : ''}`
+                : outcome === 'DUPLICATE_DROPPED' ? 'The server has already seen this packet.'
+                : outcome === 'INVALID' ? 'The server could not accept this packet.'
+                : 'The server received this packet.';
+            addActivity(outcomeLabels[outcome] ?? 'Packet processed', detail,
+                `${result.bridgeNode} · packet ${result.packetId}${result.reason ? ` · ${result.reason}` : ''}`);
+            return { id: result.packetId, outcome, transactionId: result.transactionId };
+        });
+
+        if (!outcomes.length) {
+            notice('The bridge has no packets to upload.');
+            return;
+        }
+        const tracked = latestPacket ? outcomes.find(result => result.id === latestPacket.id) : outcomes[0];
+        if (tracked && !(tracked.outcome === 'DUPLICATE_DROPPED' && latestPacket?.outcome)) {
+            latestPacket = tracked;
+        }
+
+        const summary = [
+            ['SETTLED', 'settled'],
+            ['REJECTED', 'rejected for insufficient balance'],
+            ['DUPLICATE_DROPPED', 'duplicates ignored'],
+            ['INVALID', 'invalid packets'],
+            ['UNCONFIRMED', 'awaiting ledger confirmation']
+        ].map(([outcome, label]) => ({
+            count: outcomes.filter(result => result.outcome === outcome).length,
+            label
+        })).filter(item => item.count).map(item => `${item.count} ${item.label}`).join(' · ');
+
+        const warning = outcomes.some(result => result.outcome !== 'SETTLED');
+        notice(`Upload complete · ${summary}`, warning ? 'warning' : 'success');
+    }));
+
+    const resetDialog = byId('reset-dialog');
+    controls.reset.addEventListener('click', () => {
+        resetDialog.returnValue = '';
+        resetDialog.showModal();
+    });
+    resetDialog.addEventListener('close', () => {
+        if (resetDialog.returnValue !== 'reset') return;
+        runAction('Resetting the mesh…', async () => {
+            await api('mesh/reset', null);
+            pendingPayments.clear();
+            failedPayments.length = 0;
+            latestPacket = payment = undefined;
+            remaining = intervalMs;
+            paused = stalled = false;
+            const detail = 'All held packets cleared. Select Pay to start again.';
+            addActivity('Mesh reset', detail);
+            notice(detail);
+            await refresh();
+        });
+    });
+
+    refresh();
+    setInterval(tick, 100);
+    setInterval(() => {
+        if (!busy) refresh();
+    }, 3000);
+</script>
+</body>
+</html>
