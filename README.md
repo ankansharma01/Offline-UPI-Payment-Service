@@ -178,6 +178,3 @@ The [default configuration](src/main/resources/application.properties) enables t
 - The demo hashes a dummy PIN but never verifies it. The timestamp named `signedAt` is not a digital signature. Encryption protects the payload without establishing who authorized the payment.
 - Funds are checked at settlement. Sending a packet does not reserve funds or guarantee payment.
 
-## Project origins
-
-Ankan Sharma built this version on [Pratyush Narain's original UPI Without Internet demo](https://github.com/perryvegehan/UPI_Without_Internet). The original project provided the Spring Boot foundation, encryption and settlement logic. This version adds distance-based routing, independent relay decisions, animated packet replay, delivery deadlines and mesh tests.
